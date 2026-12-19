@@ -44,6 +44,7 @@ type Reconciler struct {
 	Image        string
 	StorageClass string
 	StorageSize  string
+	Retention    *CheckpointReconciler
 }
 
 func (r *Reconciler) Setup(m ctrl.Manager) error {
@@ -151,6 +152,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 				}
 				if len(workers) > 0 {
 					return ctrl.Result{RequeueAfter: time.Second}, nil
+				}
+				if r.Retention != nil && vm.Namespace == r.Retention.VMNamespace && vm.Status.Checkpoint != nil {
+					if err := r.Retention.Record(ctx, &vm); err != nil {
+						return ctrl.Result{}, err
+					}
 				}
 				if vm.Status.Local != nil {
 					pvc := &core.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: vm.Status.Local.ClaimName, Namespace: vm.Namespace}}

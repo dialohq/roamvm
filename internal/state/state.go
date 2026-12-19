@@ -258,14 +258,26 @@ func (m Manager) Commit(ctx context.Context, s Session, path string) (Session, e
 		generation = s.Head.Checkpoint.Generation + 1
 	}
 	key := fmt.Sprintf("vm/%s/overlay/%020d-%020d-%s.qcow2", s.Head.VMID, generation, s.Head.Epoch, hash)
-	if _, err = f.Seek(0, 0); err != nil {
-		return Session{}, err
-	}
-	_, err = m.Store.Put(ctx, key, f, size, "")
-	if err != nil && !errors.Is(err, ErrConflict) {
-		return Session{}, err
+	if previous := s.Head.Checkpoint; previous != nil && previous.SHA256 == hash && previous.Size == size {
+		if _, err = checkpointEpoch(previous.Key, s.Head.VMID); err != nil {
+			return Session{}, err
+		}
+		key, generation = previous.Key, previous.Generation
 	}
 	obj, err := m.Store.Get(ctx, key)
+	if errors.Is(err, ErrNotFound) {
+		if _, err = f.Seek(0, 0); err != nil {
+			return Session{}, err
+		}
+		if err = m.Check(ctx, s); err != nil {
+			return Session{}, err
+		}
+		_, err = m.Store.Put(ctx, key, f, size, "")
+		if err != nil && !errors.Is(err, ErrConflict) {
+			return Session{}, err
+		}
+		obj, err = m.Store.Get(ctx, key)
+	}
 	if err != nil {
 		return Session{}, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -104,7 +105,9 @@ func (s *S3) Put(ctx context.Context, key string, body io.ReadSeeker, size int64
 		}
 		return Object{ETag: aws.ToString(o.ETag), VersionID: aws.ToString(o.VersionId), Size: size}, nil
 	}
-	start, err := s.Client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: &s.Bucket, Key: &key})
+	startCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	start, err := s.Client.CreateMultipartUpload(startCtx, &s3.CreateMultipartUploadInput{Bucket: &s.Bucket, Key: &key})
+	cancel()
 	if err != nil {
 		return Object{}, err
 	}
@@ -113,7 +116,7 @@ func (s *S3) Put(ctx context.Context, key string, body io.ReadSeeker, size int64
 		if !complete {
 			// Leave time to exit within the checkpoint worker's five-second
 			// grace period when a local restart cancels its upload.
-			cleanup, cancel := context.WithTimeout(context.Background(), 3_000_000_000)
+			cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			_, _ = s.Client.AbortMultipartUpload(
 				cleanup,
@@ -131,8 +134,9 @@ func (s *S3) Put(ctx context.Context, key string, body io.ReadSeeker, size int64
 		if !ok {
 			return Object{}, errors.New("multipart body must support ReaderAt")
 		}
+		partCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		o, e := s.Client.UploadPart(
-			ctx,
+			partCtx,
 			&s3.UploadPartInput{
 				Bucket:        &s.Bucket,
 				Key:           &key,
@@ -142,6 +146,7 @@ func (s *S3) Put(ctx context.Context, key string, body io.ReadSeeker, size int64
 				Body:          io.NewSectionReader(reader, offset, n),
 			},
 		)
+		cancel()
 		if e != nil {
 			return Object{}, e
 		}
@@ -154,7 +159,9 @@ func (s *S3) Put(ctx context.Context, key string, body io.ReadSeeker, size int64
 		MultipartUpload: &types.CompletedMultipartUpload{Parts: parts},
 	}
 	in.IfMatch, in.IfNoneMatch = ifMatch, ifNoneMatch
-	o, err := s.Client.CompleteMultipartUpload(ctx, in)
+	completeCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	o, err := s.Client.CompleteMultipartUpload(completeCtx, in)
 	if err != nil {
 		return Object{}, storeError(err)
 	}

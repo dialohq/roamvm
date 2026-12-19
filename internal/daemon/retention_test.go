@@ -142,6 +142,9 @@ func (s *overlayStore) Put(_ context.Context, key string, body io.ReadSeeker, si
 }
 
 func (s *overlayStore) Get(_ context.Context, key string) (state.Object, error) {
+	if s.key == "" {
+		return state.Object{}, state.ErrNotFound
+	}
 	require.Equal(s.t, s.key, key)
 	data := s.data
 	if s.failure == "verification" {
