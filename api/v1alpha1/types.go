@@ -13,7 +13,7 @@ import (
 var (
 	GroupVersion  = schema.GroupVersion{Group: "vm.roamvm.io", Version: "v1alpha1"}
 	SchemeBuilder = runtime.NewSchemeBuilder(func(s *runtime.Scheme) error {
-		s.AddKnownTypes(GroupVersion, &VirtualMachine{}, &VirtualMachineList{})
+		s.AddKnownTypes(GroupVersion, &VirtualMachine{}, &VirtualMachineList{}, &VirtualMachineCheckpoint{}, &VirtualMachineCheckpointList{})
 		metav1.AddToGroupVersion(s, GroupVersion)
 		return nil
 	})

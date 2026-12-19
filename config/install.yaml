@@ -23,6 +23,9 @@ rules:
 - apiGroups: [vm.roamvm.io]
   resources: [virtualmachines, virtualmachines/status, virtualmachines/finalizers]
   verbs: [get, list, watch, update, patch]
+- apiGroups: [vm.roamvm.io]
+  resources: [virtualmachinecheckpoints]
+  verbs: [list, watch]
 - apiGroups: [""]
   resources: [pods]
   verbs: [get, list, watch, create, update, patch, delete]
@@ -163,3 +166,33 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: state
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: retained-checkpoints
+  namespace: roamvm-system
+rules:
+- apiGroups: [vm.roamvm.io]
+  resources: [virtualmachinecheckpoints]
+  verbs: [get, create, update, delete]
+- apiGroups: [vm.roamvm.io]
+  resources: [virtualmachinecheckpoints/status, virtualmachinecheckpoints/finalizers]
+  verbs: [update]
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: retained-checkpoints
+  namespace: roamvm-system
+subjects:
+- kind: ServiceAccount
+  name: controller
+  namespace: roamvm-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: retained-checkpoints

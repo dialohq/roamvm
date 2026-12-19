@@ -123,6 +123,35 @@ Build with Go 1.26.7 (`make build`) and publish `make image IMAGE=YOUR_REGISTRY/
 In `config/install.yaml`, replace the controller image
 and its `RUNNER_IMAGE` value with the same published digest.
 
+### Optional retention after VM deletion
+
+Install both CRDs and grant the controller the permissions in `config/install.yaml`.
+Set `CHECKPOINT_VM_NAMESPACE` on the controller to the namespace being managed.
+Give it the same S3 bucket, endpoint, credentials, region and state backend as the
+runtime for that namespace. Set `POD_NAMESPACE` to the controller namespace
+(default `roamvm-system`). For Kubernetes metadata use the same `STATE_NAMESPACE`.
+To exclude deletions already in progress, set `CHECKPOINT_DELETIONS_FROM` to
+the rollout boundary in RFC 3339 format. No historical objects are imported.
+
+The VM finalizer records the verified disk in a `VirtualMachineCheckpoint`
+before releasing local storage. The seven-day recovery period begins when the
+controller first observes that the source UID is gone. Stopping a VM never starts
+this timer. Deleting the record early permanently removes the recovery disk.
+Restrict record creation, updates and deletion to trusted operators.
+
+```sh
+kubectl -n roamvm-system get rvmcp
+kubectl -n roamvm-system get rvmcp vm-<uid> -o yaml
+kubectl -n roamvm-system delete rvmcp vm-<uid>
+```
+
+The finalizer waits for VM, pod and claim references to disappear. It fences
+the matching stopped head before deleting its exact object, then clears the
+pointer and leaves a retired head. A failed operation retries with the record
+still visible. Keep the controller and CRD installed until all records expire.
+
+### Object storage configuration
+
 Create a dedicated S3 bucket. With the default `STATE_BACKEND=s3`, the store must implement strongly consistent reads,
 conditional `PutObject`, and conditional `CompleteMultipartUpload` with `If-Match`
 and `If-None-Match`. Checkpoint workers probe basic conditional semantics on startup;

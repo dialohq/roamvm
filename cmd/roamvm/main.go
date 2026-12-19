@@ -92,6 +92,36 @@ func run() error {
 			StorageClass: os.Getenv("WORKING_STORAGE_CLASS"),
 			StorageSize:  env("WORKING_STORAGE_SIZE", "64Gi"),
 		}
+		if ns := os.Getenv("CHECKPOINT_VM_NAMESPACE"); ns != "" {
+			if os.Getenv("S3_BUCKET") == "" {
+				return errors.New("retained checkpoints require S3_BUCKET")
+			}
+			store, err := state.NewS3(ctx, os.Getenv("S3_ENDPOINT"), os.Getenv("S3_BUCKET"))
+			if err != nil {
+				return err
+			}
+			direct, err := kubeClient()
+			if err != nil {
+				return err
+			}
+			backend, err := metadataStore(store, direct)
+			if err != nil {
+				return err
+			}
+			r.Retention = &controller.CheckpointReconciler{
+				Client: direct, State: state.Manager{Store: backend},
+				Namespace: env("POD_NAMESPACE", "roamvm-system"), VMNamespace: ns,
+			}
+			if from := os.Getenv("CHECKPOINT_DELETIONS_FROM"); from != "" {
+				r.Retention.DeletionsFrom, err = time.Parse(time.RFC3339, from)
+				if err != nil {
+					return fmt.Errorf("CHECKPOINT_DELETIONS_FROM: %w", err)
+				}
+			}
+			if err := ctrl.NewControllerManagedBy(m).For(&api.VirtualMachineCheckpoint{}).Complete(r.Retention); err != nil {
+				return err
+			}
+		}
 		if err = r.Setup(m); err != nil {
 			return err
 		}
@@ -140,7 +170,9 @@ func run() error {
 			}
 		}
 		if os.Args[1] == "checkpoint-worker" {
-			return server.CheckpointLocal(ctx)
+			workerCtx, cancel := context.WithTimeout(ctx, 6*time.Hour)
+			defer cancel()
+			return server.CheckpointLocal(workerCtx)
 		}
 		if os.Args[1] == "checkpoint" {
 			return server.CheckpointTerminatedRunner(ctx)

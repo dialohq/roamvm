@@ -383,3 +383,28 @@ func TestResumeLocalCompetingOwners(t *testing.T) {
 	wg.Wait()
 	require.EqualValues(t, 1, winners.Load())
 }
+
+func TestReuseVerifiedOverlay(t *testing.T) {
+	ctx, m, s, file := fixture(t)
+	first, err := m.Commit(ctx, s, file)
+	require.NoError(t, err)
+	next, err := m.Acquire(ctx, s.Head.VMID, s.Head.Base, "pod-2", "node-b")
+	require.NoError(t, err)
+	store := m.Store.(*memoryStore)
+	store.failure = "verification"
+	_, err = m.Commit(ctx, next, file)
+	require.ErrorContains(t, err, "verification")
+	store.failure = "upload"
+	reused, err := m.Commit(ctx, next, file)
+	require.NoError(t, err)
+	require.Equal(t, first.Head.Checkpoint, reused.Head.Checkpoint)
+	require.Equal(t, next.Head.Epoch, reused.Head.Epoch)
+	require.Equal(t, "Stopped", reused.Head.State)
+}
+
+func TestProbeDoesNotLeaveObjects(t *testing.T) {
+	store := newMemory()
+	k := &Kubernetes{Objects: store}
+	require.NoError(t, k.CheckObjects(context.Background(), "runtime-probes/test"))
+	require.Empty(t, store.objects)
+}

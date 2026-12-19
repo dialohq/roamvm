@@ -45,3 +45,38 @@ func (m Manager) Prune(ctx context.Context, committed Session) error {
 	}
 	return nil
 }
+
+// Retire permanently fences a deleted VM before removing its last recovery object.
+// The caller must establish that its UID is absent from the owning cluster.
+func (m Manager) Retire(ctx context.Context, id, key string) (Session, error) {
+	if _, err := checkpointEpoch(key, id); err != nil {
+		return Session{}, err
+	}
+	s, err := m.Read(ctx, id)
+	if err != nil {
+		return Session{}, err
+	}
+	if s.Head.State == "Retired" && s.Head.Checkpoint == nil {
+		return s, nil
+	}
+	if s.Head.Owner != "" || s.Head.Node != "" || s.Head.Checkpoint == nil || s.Head.Checkpoint.Key != key {
+		return Session{}, ErrConflict
+	}
+	switch s.Head.State {
+	case "Stopped":
+		s.Head.State = "Retiring"
+		s, err = m.write(ctx, s.Head, s.ETag)
+		if err != nil {
+			return Session{}, err
+		}
+	case "Retiring":
+	default:
+		return Session{}, ErrConflict
+	}
+	if err = m.Store.Delete(ctx, key); err != nil && !errors.Is(err, ErrNotFound) {
+		return Session{}, err
+	}
+	s.Head.State = "Retired"
+	s.Head.Checkpoint = nil
+	return m.write(ctx, s.Head, s.ETag)
+}

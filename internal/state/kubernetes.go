@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"time"
 
 	core "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -111,5 +112,8 @@ func (s *Kubernetes) CheckObjects(ctx context.Context, key string) error {
 	if _, err := s.Objects.Put(ctx, key, strings.NewReader(data), int64(len(data)), ""); err != nil {
 		return err
 	}
-	return checkObject(ctx, s.Objects, key, data)
+	err := checkObject(ctx, s.Objects, key, data)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	return errors.Join(err, s.Objects.Delete(cleanup, key))
 }

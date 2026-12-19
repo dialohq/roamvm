@@ -172,3 +172,31 @@ func TestCleanupPreservesFutureUploadsAndUnrelatedObjects(t *testing.T) {
 		t.Fatal("invalid checkpoint accepted", err)
 	}
 }
+
+func TestRetireRequiresStoppedOwnerlessHeadAndExactKey(t *testing.T) {
+	ctx, m, s, file := fixture(t)
+	stopped, err := m.Commit(ctx, s, file)
+	require.NoError(t, err)
+	id, key := s.Head.VMID, stopped.Head.Checkpoint.Key
+	_, err = m.Retire(ctx, id, strings.Replace(key, "/overlay/", "/other/", 1))
+	require.Error(t, err)
+	owned, err := m.Acquire(ctx, id, s.Head.Base, "other", "node")
+	require.NoError(t, err)
+	_, err = m.Retire(ctx, id, key)
+	require.ErrorIs(t, err, ErrConflict)
+	_, err = m.Commit(ctx, owned, file)
+	require.NoError(t, err)
+	store := m.Store.(*memoryStore)
+	store.failure = "lost-delete-response"
+	_, err = m.Retire(ctx, id, key)
+	require.Error(t, err)
+	_, err = m.Acquire(ctx, id, s.Head.Base, "again", "node")
+	require.Error(t, err)
+	store.failure = ""
+	retired, err := m.Retire(ctx, id, key)
+	require.NoError(t, err)
+	require.Equal(t, "Retired", retired.Head.State)
+	require.Nil(t, retired.Head.Checkpoint)
+	_, err = store.Get(ctx, key)
+	require.ErrorIs(t, err, ErrNotFound)
+}
